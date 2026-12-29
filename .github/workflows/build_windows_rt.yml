@@ -48,9 +48,17 @@ jobs:
           $sdkVersion = '10.0.14393.0'
           $sdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10'
           $armLibDir = Join-Path $sdkRoot "Lib\$sdkVersion\um\arm"
-          $ucrtRedistDir = Join-Path $sdkRoot "Redist\$sdkVersion\ucrt\DLLs\arm"
+          # SDK 10.0.14393 installs UCRT under Redist\ucrt (newer SDKs use
+          # Redist\<version>\ucrt). Accept either layout.
+          $ucrtCandidates = @(
+            (Join-Path $sdkRoot "Redist\$sdkVersion\ucrt\DLLs\arm"),
+            (Join-Path $sdkRoot 'Redist\ucrt\DLLs\arm')
+          )
+          $ucrtRedistDir = $ucrtCandidates |
+            Where-Object { Test-Path (Join-Path $_ 'ucrtbase.dll') } |
+            Select-Object -First 1
 
-          if (-not (Test-Path $armLibDir) -or -not (Test-Path $ucrtRedistDir)) {
+          if (-not (Test-Path $armLibDir) -or -not $ucrtRedistDir) {
             Write-Host 'Installing Windows 10 SDK 10.0.14393.0 (including ARM32 libraries and UCRT redistributables)...'
             $installer = Join-Path $env:RUNNER_TEMP 'sdksetup14393.exe'
             # Windows 10 SDK 10.0.14393.795; installs the 10.0.14393.0 SDK layout.
@@ -64,14 +72,26 @@ jobs:
             }
           }
 
+          $ucrtRedistDir = $ucrtCandidates |
+            Where-Object { Test-Path (Join-Path $_ 'ucrtbase.dll') } |
+            Select-Object -First 1
+
           Write-Host "Available SDK versions:"
           Get-ChildItem (Join-Path $sdkRoot 'Lib') -Directory | Select-Object -ExpandProperty Name
           if (-not (Test-Path $armLibDir)) {
             throw "Windows SDK $sdkVersion ARM32 libraries not found at $armLibDir"
           }
-          if (-not (Test-Path $ucrtRedistDir)) {
-            throw "Windows SDK $sdkVersion ARM32 UCRT redistributables not found at $ucrtRedistDir"
+          if (-not $ucrtRedistDir) {
+            Write-Host "Redist tree:"
+            if (Test-Path (Join-Path $sdkRoot 'Redist')) {
+              Get-ChildItem (Join-Path $sdkRoot 'Redist') -Recurse -Depth 3 -ErrorAction SilentlyContinue |
+                Select-Object -First 80 -ExpandProperty FullName
+            }
+            throw "Windows SDK $sdkVersion ARM32 UCRT redistributables not found; tried: $($ucrtCandidates -join ', ')"
           }
+          Write-Host "UCRT ARM32 redistributables: $ucrtRedistDir"
+          Get-ChildItem $ucrtRedistDir -Filter '*.dll' | Measure-Object |
+            ForEach-Object { Write-Host "  $($_.Count) UCRT DLLs" }
 
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
           if (Test-Path $vswhere) {
