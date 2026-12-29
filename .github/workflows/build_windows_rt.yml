@@ -1,0 +1,203 @@
+name: Build Windows RT ARM32
+
+on:
+  push:
+    branches:
+      - codex/surface-rt-arm32
+    paths:
+      - 'CMakeLists.txt'
+      - 'version.inc'
+      - 'src/**'
+      - 'deps/**'
+      - 'resources/**'
+      - '.github/workflows/build_windows_rt.yml'
+  workflow_dispatch:
+    inputs:
+      deps_tag:
+        description: 'Release tag containing elegooslicer-arm32-deps-v1.tar.xz'
+        required: true
+        default: 'deps-arm32-v1'
+        type: string
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DEPS_TAG: ${{ github.event.inputs.deps_tag || 'deps-arm32-v1' }}
+  WindowsSDKVersion: '10.0.14393.0\'
+  CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+
+jobs:
+  build_windows_rt_arm32:
+    name: Build Windows RT ARM32 package
+    runs-on: windows-2022
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install Windows SDK 10.0.14393.0
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sdkVersion = '10.0.14393.0'
+          $sdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10'
+          $armLibDir = Join-Path $sdkRoot "Lib\$sdkVersion\um\arm"
+          $ucrtRedistDir = Join-Path $sdkRoot "Redist\$sdkVersion\ucrt\DLLs\arm"
+
+          if (-not (Test-Path $armLibDir) -or -not (Test-Path $ucrtRedistDir)) {
+            Write-Host 'Installing Windows 10 SDK 10.0.14393.0 (including ARM32 libraries and UCRT redistributables)...'
+            $installer = Join-Path $env:RUNNER_TEMP 'sdksetup14393.exe'
+            # Windows 10 SDK 10.0.14393.795; installs the 10.0.14393.0 SDK layout.
+            curl.exe -L --fail --retry 3 -o $installer 'https://go.microsoft.com/fwlink/p/?LinkId=838916'
+            $p = Start-Process -FilePath $installer `
+              -ArgumentList '/q', '/norestart', '/ceip', 'off', '/features', 'OptionId.WindowsSoftwareDevelopmentKit' `
+              -Wait -PassThru
+            Write-Host "SDK installer exit code: $($p.ExitCode)"
+            if ($p.ExitCode -notin @(0, 3010)) {
+              throw "Windows SDK installer failed with exit code $($p.ExitCode)"
+            }
+          }
+
+          Write-Host "Available SDK versions:"
+          Get-ChildItem (Join-Path $sdkRoot 'Lib') -Directory | Select-Object -ExpandProperty Name
+          if (-not (Test-Path $armLibDir)) {
+            throw "Windows SDK $sdkVersion ARM32 libraries not found at $armLibDir"
+          }
+          if (-not (Test-Path $ucrtRedistDir)) {
+            throw "Windows SDK $sdkVersion ARM32 UCRT redistributables not found at $ucrtRedistDir"
+          }
+
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          if (Test-Path $vswhere) {
+            $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.ARM -property installationPath
+            Write-Host "Visual Studio ARM tools: $vs"
+            if (-not $vs) {
+              throw 'Visual Studio ARM build tools are not installed on the runner.'
+            }
+          }
+
+      - name: Download and extract prebuilt ARM32 dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = "https://github.com/${{ github.repository }}/releases/download/$env:DEPS_TAG/elegooslicer-arm32-deps-v1.tar.xz"
+          $archive = Join-Path $env:RUNNER_TEMP 'elegooslicer-arm32-deps-v1.tar.xz'
+          Write-Host "Downloading $url"
+          curl.exe -L --fail --retry 3 -o $archive $url
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download dependency archive" }
+
+          $expectedSha = '7c4f7944d0f706d63dfb322f8cbf294096074b32a8a0af3d70e97465f6220ec0'
+          $actualSha = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha -ne $expectedSha) {
+            throw "Dependency archive SHA256 mismatch: expected $expectedSha, got $actualSha"
+          }
+
+          $prefix = Join-Path $env:GITHUB_WORKSPACE 'deps\build-arm32-v4\ElegooSlicer_dep\usr\local'
+          New-Item -ItemType Directory -Force -Path $prefix | Out-Null
+          tar.exe -xf $archive -C $prefix
+          if ($LASTEXITCODE -ne 0) { throw "Failed to extract dependency archive" }
+
+          foreach ($required in @(
+            'lib\cmake\wxWidgets-3.3\wxWidgetsConfig.cmake',
+            'lib\cmake\CGAL\CGALConfig.cmake',
+            'ARM\vc17\staticlib\opencv_world460.lib',
+            'bin\occt\TKV3d.dll',
+            'lib\opengl32.lib'
+          )) {
+            if (-not (Test-Path (Join-Path $prefix $required))) {
+              throw "Dependency prefix is missing $required"
+            }
+          }
+          Write-Host "Extracted dependency prefix to $prefix"
+
+      - name: Configure ARM32 Windows RT build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $prefix = (Join-Path $env:GITHUB_WORKSPACE 'deps\build-arm32-v4\ElegooSlicer_dep\usr\local') -replace '\\', '/'
+          cmake -S . -B build-arm32-v4 -G "Visual Studio 17 2022" `
+            -A "ARM,version=10.0.14393.0" `
+            -DCMAKE_SYSTEM_VERSION=10.0.14393.0 `
+            -DCMAKE_POLICY_DEFAULT_CMP0149=NEW `
+            -DELEGOO_WINDOWS_RT=ON `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_PREFIX_PATH="$prefix" `
+            -DOpenCV_DIR="$prefix" `
+            -DOpenCV_ARCH=ARM `
+            -DOpenCV_RUNTIME=vc17 `
+            -DOpenCV_STATIC=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build ElegooSlicer ARM32
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cmake --build build-arm32-v4 --config Release --target ElegooSlicer_app_gui --parallel 4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Generate translations
+        shell: cmd
+        run: call scripts\run_gettext.bat
+
+      - name: Package portable ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cmake --build build-arm32-v4 --config Release --target package
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem build-arm32-v4 -Filter 'ElegooSlicer_Windows_Portable_*_arm32*' |
+            ForEach-Object { Write-Host "$($_.Name) ($($_.Length) bytes)" }
+
+      - name: Verify packaged contents
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Get-ChildItem build-arm32-v4 -Filter 'ElegooSlicer_Windows_Portable_*_arm32.zip' |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $zip) { throw 'Packaged ZIP was not produced' }
+
+          $extract = Join-Path $env:RUNNER_TEMP 'package-check'
+          if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }
+          Expand-Archive -Path $zip.FullName -DestinationPath $extract -Force
+          $files = Get-ChildItem $extract -Recurse -File |
+            ForEach-Object { $_.FullName.Substring($extract.Length + 1) -replace '\\', '/' }
+
+          $requiredPatterns = @(
+            '(^|/)elegoo-slicer\.exe$',
+            '(^|/)ElegooSlicer\.dll$',
+            '(^|/)mesa/opengl32\.dll$',
+            '(^|/)mesa/libgallium_wgl\.dll$',
+            '(^|/)msvcp140\.dll$',
+            '(^|/)vcruntime140\.dll$',
+            '(^|/)ucrtbase\.dll$',
+            '(^|/)api-ms-win-crt-runtime-l1-1-0\.dll$',
+            '(^|/)api-ms-win-crt-heap-l1-1-0\.dll$',
+            '(^|/)TKV3d\.dll$',
+            '(^|/)freetype\.dll$',
+            '(^|/)resources/i18n/'
+          )
+          foreach ($pattern in $requiredPatterns) {
+            if (-not ($files | Where-Object { $_ -match $pattern })) {
+              throw "Packaged ZIP is missing required content matching: $pattern"
+            }
+          }
+          Write-Host "Package verification passed ($($files.Count) files)."
+          Write-Host "Runtime DLLs:"
+          $files | Where-Object { $_ -match '(^|/)(msvcp140|vcruntime140|ucrtbase|api-ms-win-crt-.*|opengl32|libgallium_wgl)\.dll$' } |
+            Sort-Object | ForEach-Object { Write-Host "  $_" }
+
+      - name: Upload Windows RT package
+        uses: actions/upload-artifact@v7
+        with:
+          name: ElegooSlicer-Windows-RT-ARM32-${{ github.sha }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            build-arm32-v4/ElegooSlicer_Windows_Portable_*_arm32.zip
+            build-arm32-v4/ElegooSlicer_Windows_Portable_*_arm32.zip.sha256
