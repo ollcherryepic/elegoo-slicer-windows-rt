@@ -1,0 +1,13 @@
+[binaries]
+c = 'cl.exe'
+cpp = 'cl.exe'
+ar = 'lib.exe'
+
+[host_machine]
+system = 'windows'
+cpu_family = 'arm'
+cpu = 'armv7'
+endian = 'little'
+
+[properties]
+skip_sanity_check = true
