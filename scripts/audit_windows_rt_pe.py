@@ -389,8 +389,17 @@ def main(argv: Optional[List[str]] = None) -> int:
         package_root = root.parent
     elif root.is_dir():
         package_root = root
+        # CPack ZIPs have a single top-level directory. Descend into it when
+        # the archive root contains no PE files itself.
+        if not any(
+            p.is_file() and p.suffix.lower() in (".exe", ".dll", ".ocx", ".cpl", ".sys")
+            for p in root.iterdir()
+        ):
+            subdirs = [p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")]
+            if len(subdirs) == 1:
+                package_root = subdirs[0]
         pe_files = sorted(
-            p for p in root.rglob("*")
+            p for p in package_root.rglob("*")
             if p.is_file() and p.suffix.lower() in (".exe", ".dll", ".ocx", ".cpl", ".sys")
         )
     else:

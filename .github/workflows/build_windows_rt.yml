@@ -136,6 +136,15 @@ jobs:
           }
           Write-Host "Extracted dependency prefix to $prefix"
 
+      - name: Restore incremental ARM32 build cache
+        id: cache-restore
+        uses: actions/cache/restore@v4
+        with:
+          path: build-arm32-v4
+          key: winrt-arm32-build-${{ github.sha }}
+          restore-keys: |
+            winrt-arm32-build-
+
       - name: Configure ARM32 Windows RT build
         shell: pwsh
         run: |
@@ -212,6 +221,19 @@ jobs:
           $files | Where-Object { $_ -match '(^|/)(msvcp140|vcruntime140|ucrtbase|api-ms-win-crt-.*|opengl32|libgallium_wgl)\.dll$' } |
             Sort-Object | ForEach-Object { Write-Host "  $_" }
 
+          python scripts/audit_windows_rt_pe.py --root "$extract" `
+            --require elegoo-slicer.exe `
+            --require ElegooSlicer.dll `
+            --require mesa/opengl32.dll `
+            --require mesa/libgallium_wgl.dll `
+            --require msvcp140.dll `
+            --require vcruntime140.dll `
+            --require ucrtbase.dll `
+            --require api-ms-win-crt-runtime-l1-1-0.dll `
+            --require api-ms-win-crt-heap-l1-1-0.dll `
+            --json (Join-Path $env:RUNNER_TEMP 'pe-audit.json')
+          if ($LASTEXITCODE -ne 0) { throw "PE import audit failed with exit code $LASTEXITCODE" }
+
       - name: Upload Windows RT package
         uses: actions/upload-artifact@v7
         with:
@@ -221,3 +243,10 @@ jobs:
           path: |
             build-arm32-v4/ElegooSlicer_Windows_Portable_*_arm32.zip
             build-arm32-v4/ElegooSlicer_Windows_Portable_*_arm32.zip.sha256
+
+      - name: Save incremental ARM32 build cache
+        if: always() && steps.cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build-arm32-v4
+          key: winrt-arm32-build-${{ github.sha }}
