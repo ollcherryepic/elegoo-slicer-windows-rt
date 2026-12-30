@@ -41,6 +41,16 @@ if (SLIC3R_GUI)
         find_package(wxWidgets 3.3 CONFIG REQUIRED COMPONENTS html adv gl core base webview aui net media)
     endif ()
 
+    if (ELEGOO_WINDOWS_RT AND TARGET wx::wxgl)
+        # Windows RT does not provide glu32.lib and all GLU rendering code is
+        # compiled out, so drop wxWidgets' unused GLU link dependency.
+        get_target_property(_wx_gl_libs wx::wxgl INTERFACE_LINK_LIBRARIES)
+        if (_wx_gl_libs)
+            list(REMOVE_ITEM _wx_gl_libs glu32)
+            set_target_properties(wx::wxgl PROPERTIES INTERFACE_LINK_LIBRARIES "${_wx_gl_libs}")
+        endif()
+    endif()
+
     if(UNIX)
         message(STATUS "wx-config path: ${wxWidgets_CONFIG_EXECUTABLE}")
     endif()

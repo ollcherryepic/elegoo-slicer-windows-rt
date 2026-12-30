@@ -845,6 +845,16 @@ else()
 endif()
 
 set(TOP_LEVEL_PROJECT_DIR ${PROJECT_SOURCE_DIR})
+if (ELEGOO_WINDOWS_RT)
+    # The Windows RT SDK does not ship desktop OpenGL/GLU import libraries.
+    # wxWidgets and OCCT export bare opengl32.lib entries in their link
+    # interfaces, so point the linker at the Mesa softpipe import library.
+    set(_mesa_import_dir "${TOP_LEVEL_PROJECT_DIR}/deps/mesa-arm32/lib")
+    if (NOT EXISTS "${_mesa_import_dir}/opengl32.lib")
+        message(FATAL_ERROR "Missing Mesa opengl32 import library in ${_mesa_import_dir}")
+    endif()
+    link_directories("${_mesa_import_dir}")
+endif()
 function(elegooslicer_copy_dlls target config postfix output_dlls)
     if ("${CMAKE_SYSTEM_PROCESSOR}" STREQUAL "AMD64")
         set(_arch "x64")
