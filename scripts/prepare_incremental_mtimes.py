@@ -29,6 +29,9 @@ from typing import Dict, Tuple
 
 MANIFEST_NAME = ".cached_tree_manifest"
 OLD_MTIME = 946684800.0  # 2000-01-01T00:00:00Z
+CACHED_OUTPUT_MTIME = 1735689600.0  # 2025-01-01T00:00:00Z
+CACHED_OUTPUT_SUFFIXES = (".obj", ".pch", ".tlog", ".lastbuildstate")
+CACHED_OUTPUT_COUNT = 0
 
 
 def read_manifest(path: Path) -> Tuple[str, Dict[str, str]]:
@@ -101,9 +104,33 @@ def main(argv=None) -> int:
             print(f"  ... and {len(changed) - 40} more")
         for name in removed[:20]:
             print(f"  removed: {name}")
+        age_cached_inputs(build_dir)
 
     manifest_path.write_text(current_raw, encoding="utf-8")
     return 0
+
+
+def age_cached_inputs(build_dir: Path) -> None:
+    """Normalize restored intermediate mtimes below changed sources.
+
+    GitHub cache restores can preserve or rewrite timestamps depending on how
+    the archive was produced.  Pinning cached compile outputs to a fixed date
+    between the OLD_MTIME of unchanged sources and the current mtime of changed
+    sources keeps MSBuild's timestamp checks deterministic.
+    """
+    global CACHED_OUTPUT_COUNT
+    CACHED_OUTPUT_COUNT = 0
+    for dirpath, _dirnames, filenames in os.walk(build_dir):
+        for filename in filenames:
+            if not filename.lower().endswith(CACHED_OUTPUT_SUFFIXES):
+                continue
+            path = Path(dirpath) / filename
+            try:
+                os.utime(path, (CACHED_OUTPUT_MTIME, CACHED_OUTPUT_MTIME))
+                CACHED_OUTPUT_COUNT += 1
+            except OSError as exc:
+                print(f"warning: failed to timestamp {path}: {exc}", file=sys.stderr)
+    print(f"Normalized timestamps of {CACHED_OUTPUT_COUNT} cached build outputs.")
 
 
 def read_manifest_text(raw: str) -> Tuple[str, Dict[str, str]]:

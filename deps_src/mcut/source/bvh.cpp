@@ -29,7 +29,18 @@
 
 #ifdef _MSC_VER
 #include <intrin.h>
+#if defined(_M_ARM) || defined(_M_ARM64)
+// MSVC for ARM has no __popcnt intrinsic; use a portable 32-bit SWAR popcount.
+static unsigned int __inline __builtin_popcount_arm(unsigned int value)
+{
+    value = value - ((value >> 1) & 0x55555555u);
+    value = (value & 0x33333333u) + ((value >> 2) & 0x33333333u);
+    return (((value + (value >> 4)) & 0x0F0F0F0Fu) * 0x01010101u) >> 24;
+}
+#define __builtin_popcount __builtin_popcount_arm
+#else
 #define __builtin_popcount __popcnt
+#endif
 
 // https://stackoverflow.com/questions/355967/how-to-use-msvc-intrinsics-to-get-the-equivalent-of-this-gcc-code
 unsigned int __inline clz_(unsigned int value)

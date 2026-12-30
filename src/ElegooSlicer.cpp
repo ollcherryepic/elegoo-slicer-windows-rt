@@ -25,6 +25,11 @@
 #include <math.h>
 #include <csignal>
 
+#if defined(_MSC_VER) && defined(ELEGOO_WINDOWS_RT)
+// GMP/MPFR in the ARM32 dependency prefix import the legacy __iob_func symbol.
+#pragma comment(lib, "legacy_stdio_definitions.lib")
+#endif
+
 #if defined(__linux__) || defined(__LINUX__)
 #include <condition_variable>
 #include <mutex>

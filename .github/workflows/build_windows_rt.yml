@@ -215,6 +215,13 @@ jobs:
           restore-keys: |
             winrt-arm32-build-
 
+      - name: Prepare incremental source timestamps
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python scripts/prepare_incremental_mtimes.py --root . --build-dir build-arm32-v4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Configure ARM32 Windows RT build
         shell: pwsh
         run: |
@@ -233,13 +240,6 @@ jobs:
             -DOpenCV_ARCH=ARM `
             -DOpenCV_RUNTIME=vc17 `
             -DOpenCV_STATIC=ON
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Prepare incremental source timestamps
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          python scripts/prepare_incremental_mtimes.py --root . --build-dir build-arm32-v4
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build ElegooSlicer ARM32
