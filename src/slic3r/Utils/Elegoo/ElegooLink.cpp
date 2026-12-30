@@ -10,6 +10,11 @@
 #include "libslic3r_version.h"
 #define ELEGOO_NETWORK_LIBRARY "ElegooNetwork"
 
+#ifdef ELEGOO_WINDOWS_RT
+// elegoolink is compiled without cloud/account support on Windows RT.
+#define ELEGOO_RT_CLOUD_DISABLED_MSG "ELEGOO cloud features are not available in the Windows RT build"
+#endif
+
 // Do not lock mMutex: uninit() may block in SDK cleanup while other threads still hit this check.
 #define CHECK_INITIALIZED(returnValue) \
     do { \
@@ -255,6 +260,7 @@ void ElegooLink::init(const std::string& region, std::string& iotUrl, const std:
     auto webDir = resources_dir();
     std::replace(webDir.begin(), webDir.end(), '\\', '/');
     cfg.local.staticWebPath = webDir + "/plugins/elegoolink/web";
+#ifndef ELEGOO_WINDOWS_RT
     cfg.cloud.staticWebPath = cfg.local.staticWebPath;
     std::string caCertDir = resources_dir();
     std::replace(caCertDir.begin(), caCertDir.end(), '\\', '/');
@@ -264,6 +270,7 @@ void ElegooLink::init(const std::string& region, std::string& iotUrl, const std:
     cfg.cloud.userAgent = build_cloud_user_agent();
     cfg.cloud.region = region;
     cfg.cloud.baseApiUrl = iotUrl;
+#endif
     if (!elink::ElegooLink::getInstance().initialize(cfg)) {
         BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << ": error initializing ElegooLink";
     }
@@ -439,6 +446,10 @@ PrinterNetworkResult<PrinterNetworkInfo> ElegooLink::connectToPrinter(const Prin
 }
 PrinterNetworkResult<PrinterNetworkInfo> ElegooLink::bindWANPrinter(const PrinterNetworkInfo& printerNetworkInfo)
 {
+#ifdef ELEGOO_WINDOWS_RT
+    return PrinterNetworkResult<PrinterNetworkInfo>(PrinterNetworkErrorCode::OPERATION_NOT_IMPLEMENTED, printerNetworkInfo,
+                                                    ELEGOO_RT_CLOUD_DISABLED_MSG);
+#else
     CHECK_INITIALIZED(printerNetworkInfo);
     PrinterNetworkErrorCode  resultCode = PrinterNetworkErrorCode::UNKNOWN_ERROR;
     elink::BindPrinterResult elinkResult;
@@ -486,6 +497,7 @@ PrinterNetworkResult<PrinterNetworkInfo> ElegooLink::bindWANPrinter(const Printe
         resultCode = PrinterNetworkErrorCode::PRINTER_NETWORK_EXCEPTION;
     }
     return PrinterNetworkResult<PrinterNetworkInfo>(resultCode, printerNetworkInfo, parseUnknownErrorMsg(resultCode, elinkResult.message));
+#endif
 }
 
 PrinterNetworkResult<bool> ElegooLink::disconnectFromPrinter(const std::string& printerId)
@@ -508,6 +520,9 @@ PrinterNetworkResult<bool> ElegooLink::disconnectFromPrinter(const std::string& 
 
 PrinterNetworkResult<bool> ElegooLink::unbindWANPrinter(const std::string& serialNumber)
 {
+#ifdef ELEGOO_WINDOWS_RT
+    return PrinterNetworkResult<bool>(PrinterNetworkErrorCode::OPERATION_NOT_IMPLEMENTED, false, ELEGOO_RT_CLOUD_DISABLED_MSG);
+#else
     CHECK_INITIALIZED(false);
     PrinterNetworkErrorCode    resultCode = PrinterNetworkErrorCode::UNKNOWN_ERROR;
     elink::VoidResult          elinkResult;
@@ -517,10 +532,14 @@ PrinterNetworkResult<bool> ElegooLink::unbindWANPrinter(const std::string& seria
     resultCode          = parseElegooResult(elinkResult.code);
     return PrinterNetworkResult<bool>(resultCode, resultCode == PrinterNetworkErrorCode::SUCCESS,
                                       parseUnknownErrorMsg(resultCode, elinkResult.message));
+#endif
 }
 
 PrinterNetworkResult<bool> ElegooLink::setRegion(const std::string& region, const std::string& iotUrl)
 {
+#ifdef ELEGOO_WINDOWS_RT
+    return PrinterNetworkResult<bool>(PrinterNetworkErrorCode::OPERATION_NOT_IMPLEMENTED, false, ELEGOO_RT_CLOUD_DISABLED_MSG);
+#else
     CHECK_INITIALIZED(false);
     elink::SetRegionParams params;
     params.region  = region;
@@ -532,6 +551,7 @@ PrinterNetworkResult<bool> ElegooLink::setRegion(const std::string& region, cons
     PrinterNetworkErrorCode resultCode  = parseElegooResult(elinkResult.code);
     return PrinterNetworkResult<bool>(resultCode, resultCode == PrinterNetworkErrorCode::SUCCESS,
                                       parseUnknownErrorMsg(resultCode, elinkResult.message));
+#endif
 }
 
 PrinterNetworkResult<std::vector<PrinterNetworkInfo>> ElegooLink::discoverPrinters()
@@ -987,6 +1007,10 @@ PrinterNetworkResult<PrinterExceptionResponse> ElegooLink::getExceptionList(cons
     exceptionResponse.total = 0;
     exceptionResponse.exceptionList.clear();
 
+#ifdef ELEGOO_WINDOWS_RT
+    return PrinterNetworkResult<PrinterExceptionResponse>(PrinterNetworkErrorCode::OPERATION_NOT_IMPLEMENTED, exceptionResponse,
+                                                          ELEGOO_RT_CLOUD_DISABLED_MSG);
+#else
     CHECK_INITIALIZED(exceptionResponse);
 
     PrinterNetworkErrorCode       resultCode = PrinterNetworkErrorCode::UNKNOWN_ERROR;
@@ -1012,6 +1036,7 @@ PrinterNetworkResult<PrinterExceptionResponse> ElegooLink::getExceptionList(cons
     }
     return PrinterNetworkResult<PrinterExceptionResponse>(resultCode, exceptionResponse,
                                                           parseUnknownErrorMsg(resultCode, elinkResult.message));
+#endif
 }
 
 PrinterNetworkResult<bool> ElegooLink::deletePrintTasks(const std::string& printerId, const std::vector<std::string>& taskIds)
@@ -1028,6 +1053,9 @@ PrinterNetworkResult<bool> ElegooLink::deletePrintTasks(const std::string& print
 
 PrinterNetworkResult<bool> ElegooLink::logout(const UserNetworkInfo& userInfo)
 {
+#ifdef ELEGOO_WINDOWS_RT
+    return PrinterNetworkResult<bool>(PrinterNetworkErrorCode::OPERATION_NOT_IMPLEMENTED, false, ELEGOO_RT_CLOUD_DISABLED_MSG);
+#else
     CHECK_INITIALIZED(false);
     elink::VoidResult       result     = elink::ElegooLink::getInstance().logout();
     PrinterNetworkErrorCode resultCode = parseElegooResult(result.code);
@@ -1035,10 +1063,15 @@ PrinterNetworkResult<bool> ElegooLink::logout(const UserNetworkInfo& userInfo)
         return PrinterNetworkResult<bool>(resultCode, true);
     }
     return PrinterNetworkResult<bool>(resultCode, false, parseUnknownErrorMsg(resultCode, result.message));
+#endif
 }
 
 PrinterNetworkResult<UserNetworkInfo> ElegooLink::connectToIot(const UserNetworkInfo& userInfo)
 {
+#ifdef ELEGOO_WINDOWS_RT
+    return PrinterNetworkResult<UserNetworkInfo>(PrinterNetworkErrorCode::OPERATION_NOT_IMPLEMENTED, userInfo,
+                                                 ELEGOO_RT_CLOUD_DISABLED_MSG);
+#else
     CHECK_INITIALIZED(userInfo);
     elink::HttpCredential params;
     params.userId                 = userInfo.userId;
@@ -1070,6 +1103,7 @@ PrinterNetworkResult<UserNetworkInfo> ElegooLink::connectToIot(const UserNetwork
         }
     }
     return PrinterNetworkResult<UserNetworkInfo>(resultCode, userInfoRet, parseUnknownErrorMsg(resultCode, setHttpCredentialResult.message));
+#endif
 }
 
 PrinterNetworkResult<bool> ElegooLink::updatePrinterName(const std::string& printerId, const std::string& printerName)
@@ -1090,6 +1124,9 @@ PrinterNetworkResult<bool> ElegooLink::updatePrinterName(const std::string& prin
 
 PrinterNetworkResult<bool> ElegooLink::cancelBindPrinter(const std::string& serialNumber)
 {
+#ifdef ELEGOO_WINDOWS_RT
+    return PrinterNetworkResult<bool>(PrinterNetworkErrorCode::OPERATION_NOT_IMPLEMENTED, false, ELEGOO_RT_CLOUD_DISABLED_MSG);
+#else
     CHECK_INITIALIZED(false);
     PrinterNetworkErrorCode resultCode = PrinterNetworkErrorCode::UNKNOWN_ERROR;
     elink::VoidResult              result;
@@ -1099,9 +1136,14 @@ PrinterNetworkResult<bool> ElegooLink::cancelBindPrinter(const std::string& seri
     resultCode = parseElegooResult(result.code);
     return PrinterNetworkResult<bool>(resultCode, resultCode == PrinterNetworkErrorCode::SUCCESS,
                                       parseUnknownErrorMsg(resultCode, result.message));
+#endif
 }   
 PrinterNetworkResult<UserNetworkInfo> ElegooLink::getRtcToken()
 {
+#ifdef ELEGOO_WINDOWS_RT
+    return PrinterNetworkResult<UserNetworkInfo>(PrinterNetworkErrorCode::OPERATION_NOT_IMPLEMENTED, UserNetworkInfo(),
+                                                 ELEGOO_RT_CLOUD_DISABLED_MSG);
+#else
     CHECK_INITIALIZED(UserNetworkInfo());
     UserNetworkInfo          userInfo;
     elink::GetRtcTokenResult result     = elink::ElegooLink::getInstance().getRtcToken();
@@ -1115,10 +1157,15 @@ PrinterNetworkResult<UserNetworkInfo> ElegooLink::getRtcToken()
         }
     }
     return PrinterNetworkResult<UserNetworkInfo>(resultCode, userInfo, parseUnknownErrorMsg(resultCode, result.message));
+#endif
 }
 
 PrinterNetworkResult<UserNetworkInfo> ElegooLink::refreshToken(const UserNetworkInfo& userInfo)
 {
+#ifdef ELEGOO_WINDOWS_RT
+    return PrinterNetworkResult<UserNetworkInfo>(PrinterNetworkErrorCode::OPERATION_NOT_IMPLEMENTED, userInfo,
+                                                 ELEGOO_RT_CLOUD_DISABLED_MSG);
+#else
     CHECK_INITIALIZED(userInfo);
     UserNetworkInfo       userInfoRet = userInfo;
     elink::HttpCredential params;
@@ -1143,10 +1190,14 @@ PrinterNetworkResult<UserNetworkInfo> ElegooLink::refreshToken(const UserNetwork
     }
 
     return PrinterNetworkResult<UserNetworkInfo>(resultCode, userInfoRet, parseUnknownErrorMsg(resultCode, httpCredentialResult.message));
+#endif
 }
 
 PrinterNetworkResult<bool> ElegooLink::sendRtmMessage(const std::string& printerId, const std::string& message)
 {
+#ifdef ELEGOO_WINDOWS_RT
+    return PrinterNetworkResult<bool>(PrinterNetworkErrorCode::OPERATION_NOT_IMPLEMENTED, false, ELEGOO_RT_CLOUD_DISABLED_MSG);
+#else
     CHECK_INITIALIZED(false);
     elink::SendRtmMessageParams params;
     params.printerId                   = printerId;
@@ -1155,10 +1206,16 @@ PrinterNetworkResult<bool> ElegooLink::sendRtmMessage(const std::string& printer
     PrinterNetworkErrorCode resultCode = parseElegooResult(result.code);
     return PrinterNetworkResult<bool>(resultCode, resultCode == PrinterNetworkErrorCode::SUCCESS,
                                       parseUnknownErrorMsg(resultCode, result.message));
+#endif
 }
 
 PrinterNetworkResult<std::vector<LicenseExpiredDevice>> ElegooLink::getLicenseExpiredDevices()
 {
+#ifdef ELEGOO_WINDOWS_RT
+    return PrinterNetworkResult<std::vector<LicenseExpiredDevice>>(PrinterNetworkErrorCode::OPERATION_NOT_IMPLEMENTED,
+                                                                   std::vector<LicenseExpiredDevice>(),
+                                                                   ELEGOO_RT_CLOUD_DISABLED_MSG);
+#else
     CHECK_INITIALIZED(std::vector<LicenseExpiredDevice>());
 
     elink::GetLicenseExpiredDevicesResult result = elink::ElegooLink::getInstance().getLicenseExpiredDevices();
@@ -1176,10 +1233,14 @@ PrinterNetworkResult<std::vector<LicenseExpiredDevice>> ElegooLink::getLicenseEx
     
     return PrinterNetworkResult<std::vector<LicenseExpiredDevice>>(resultCode, devices,
                                       parseUnknownErrorMsg(resultCode, result.message));
+#endif
 }
 
 PrinterNetworkResult<bool> ElegooLink::renewLicense(const std::string& serialNumber)
 {
+#ifdef ELEGOO_WINDOWS_RT
+    return PrinterNetworkResult<bool>(PrinterNetworkErrorCode::OPERATION_NOT_IMPLEMENTED, false, ELEGOO_RT_CLOUD_DISABLED_MSG);
+#else
     CHECK_INITIALIZED(false);
     
     elink::RenewLicenseParams params;
@@ -1189,6 +1250,7 @@ PrinterNetworkResult<bool> ElegooLink::renewLicense(const std::string& serialNum
     
     return PrinterNetworkResult<bool>(resultCode, resultCode == PrinterNetworkErrorCode::SUCCESS,
                                       parseUnknownErrorMsg(resultCode, result.message));
+#endif
 }
 
 PrinterNetworkResult<bool> ElegooLink::refreshPrinterStatus(const std::string& printerId)
