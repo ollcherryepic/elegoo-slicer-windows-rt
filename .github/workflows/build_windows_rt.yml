@@ -102,6 +102,38 @@ jobs:
             }
           }
 
+      - name: Prepare ARM32 VC runtime redistributables
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # VS 2022 still builds ARM32 code, but no longer ships an ARM32 CRT
+          # redistributable. The last Microsoft ARM32 CRT redistributable is
+          # the VS 2017 14.16 package (ABI-compatible v14 CRT). Stage it in the
+          # layout CMake's InstallRequiredSystemLibraries expects.
+          $vsixUrl = 'https://download.visualstudio.microsoft.com/download/pr/907797e3-ced7-45d5-a213-e451d7243397/a8537fe26610666dbc07d6ae5e93c7300527960aa504762475a7a11a8fb14bd6/Microsoft.VisualC.14.16.CRT.Redist.ARM.vsix'
+          $vsixSha = 'a8537fe26610666dbc07d6ae5e93c7300527960aa504762475a7a11a8fb14bd6'
+          $vsix = Join-Path $env:RUNNER_TEMP 'Microsoft.VisualC.14.16.CRT.Redist.ARM.vsix'
+          $vsixExtract = Join-Path $env:RUNNER_TEMP 'vc141-arm32-redist-vsix'
+          $redistRoot = Join-Path $env:GITHUB_WORKSPACE 'deps\vc141-arm32-redist'
+          curl.exe -L --fail --silent --show-error --retry 3 -o $vsix $vsixUrl
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download ARM32 VC runtime package (curl exit $LASTEXITCODE)" }
+          $actualSha = (Get-FileHash $vsix -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha -ne $vsixSha) {
+            throw "ARM32 VC runtime package SHA256 mismatch: expected $vsixSha, got $actualSha"
+          }
+          if (Test-Path $vsixExtract) { Remove-Item -Recurse -Force $vsixExtract }
+          if (Test-Path $redistRoot) { Remove-Item -Recurse -Force $redistRoot }
+          Expand-Archive -Path $vsix -DestinationPath $vsixExtract -Force
+          $sourceCrt = Join-Path $vsixExtract 'Contents\VC\Redist\MSVC\14.16.27012\arm\Microsoft.VC141.CRT'
+          $destCrt = Join-Path $redistRoot 'arm\Microsoft.VC143.CRT'
+          if (-not (Test-Path (Join-Path $sourceCrt 'msvcp140.dll'))) {
+            throw "ARM32 VC runtime package did not contain the expected CRT files at $sourceCrt"
+          }
+          New-Item -ItemType Directory -Force -Path $destCrt | Out-Null
+          Copy-Item (Join-Path $sourceCrt '*.dll') $destCrt -Force
+          Get-ChildItem $destCrt -Filter '*.dll' |
+            ForEach-Object { Write-Host "  ARM32 runtime: $($_.Name)" }
+
       - name: Restore prebuilt ARM32 dependency prefix cache
         id: deps-cache
         uses: actions/cache/restore@v4
@@ -188,6 +220,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $prefix = (Join-Path $env:GITHUB_WORKSPACE 'deps\build-arm32-v4\ElegooSlicer_dep\usr\local') -replace '\\', '/'
+          $vcRedist = (Join-Path $env:GITHUB_WORKSPACE 'deps\vc141-arm32-redist') -replace '\\', '/'
           cmake -S . -B build-arm32-v4 -G "Visual Studio 17 2022" `
             -A "ARM,version=10.0.14393.0" `
             -DCMAKE_SYSTEM_VERSION=10.0.14393.0 `
@@ -195,6 +228,7 @@ jobs:
             -DELEGOO_WINDOWS_RT=ON `
             -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_PREFIX_PATH="$prefix" `
+            -DMSVC_REDIST_DIR="$vcRedist" `
             -DOpenCV_DIR="$prefix" `
             -DOpenCV_ARCH=ARM `
             -DOpenCV_RUNTIME=vc17 `
