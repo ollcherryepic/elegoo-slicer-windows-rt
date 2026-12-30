@@ -102,15 +102,27 @@ jobs:
             }
           }
 
+      - name: Restore prebuilt ARM32 dependency prefix cache
+        id: deps-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: deps/build-arm32-v4/ElegooSlicer_dep/usr/local
+          key: winrt-arm32-deps-v1-7c4f7944d0f706d6
+
       - name: Download and extract prebuilt ARM32 dependencies
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 20
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $url = "https://github.com/${{ github.repository }}/releases/download/$env:DEPS_TAG/elegooslicer-arm32-deps-v1.tar.xz"
           $archive = Join-Path $env:RUNNER_TEMP 'elegooslicer-arm32-deps-v1.tar.xz'
           Write-Host "Downloading $url"
-          curl.exe -L --fail --retry 3 -o $archive $url
-          if ($LASTEXITCODE -ne 0) { throw "Failed to download dependency archive" }
+          curl.exe -L --fail --silent --show-error --retry 5 --retry-all-errors `
+            --connect-timeout 30 --max-time 600 -o $archive $url
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download dependency archive (curl exit $LASTEXITCODE)" }
+          $downloadSize = [Math]::Round((Get-Item $archive).Length / 1MB, 1)
+          Write-Host "Downloaded $downloadSize MiB"
 
           $expectedSha = '7c4f7944d0f706d63dfb322f8cbf294096074b32a8a0af3d70e97465f6220ec0'
           $actualSha = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -119,9 +131,28 @@ jobs:
           }
 
           $prefix = Join-Path $env:GITHUB_WORKSPACE 'deps\build-arm32-v4\ElegooSlicer_dep\usr\local'
-          New-Item -ItemType Directory -Force -Path $prefix | Out-Null
-          tar.exe -xf $archive -C $prefix
-          if ($LASTEXITCODE -ne 0) { throw "Failed to extract dependency archive" }
+          $staging = Join-Path $env:RUNNER_TEMP 'elegooslicer-arm32-deps-staging'
+          if (Test-Path $staging) { Remove-Item -Recurse -Force $staging }
+          if (Test-Path $prefix) { Remove-Item -Recurse -Force $prefix }
+          New-Item -ItemType Directory -Force -Path $staging, $prefix | Out-Null
+
+          $sevenZip = Join-Path ${env:ProgramFiles} '7-Zip\7z.exe'
+          if (-not (Test-Path $sevenZip)) {
+            $sevenZip = Join-Path ${env:ProgramFiles(x86)} '7-Zip\7z.exe'
+          }
+          if (-not (Test-Path $sevenZip)) {
+            throw '7-Zip was not found on the runner; cannot extract the dependency archive.'
+          }
+          Write-Host 'Extracting .tar.xz with 7-Zip (pass 1/2)...'
+          & $sevenZip x $archive "-o$staging" -y -bb0
+          if ($LASTEXITCODE -ne 0) { throw "7-Zip failed to extract xz container (exit $LASTEXITCODE)" }
+          $tarFile = Get-ChildItem $staging -Filter '*.tar' |
+            Sort-Object Length -Descending | Select-Object -First 1
+          if (-not $tarFile) { throw '7-Zip did not produce a .tar archive' }
+          Write-Host "Extracting tar with 7-Zip (pass 2/2): $($tarFile.Name) ($([Math]::Round($tarFile.Length / 1MB, 1)) MiB)..."
+          & $sevenZip x $tarFile.FullName "-o$prefix" -y -bb0
+          if ($LASTEXITCODE -ne 0) { throw "7-Zip failed to extract tar archive (exit $LASTEXITCODE)" }
+          Remove-Item -Recurse -Force $staging
 
           foreach ($required in @(
             'lib\cmake\wxWidgets-3.3\wxWidgetsConfig.cmake',
@@ -135,6 +166,13 @@ jobs:
             }
           }
           Write-Host "Extracted dependency prefix to $prefix"
+
+      - name: Save prebuilt ARM32 dependency prefix cache
+        if: steps.deps-cache.outputs.cache-hit != 'true' && success()
+        uses: actions/cache/save@v4
+        with:
+          path: deps/build-arm32-v4/ElegooSlicer_dep/usr/local
+          key: winrt-arm32-deps-v1-7c4f7944d0f706d6
 
       - name: Restore incremental ARM32 build cache
         id: cache-restore
@@ -161,6 +199,13 @@ jobs:
             -DOpenCV_ARCH=ARM `
             -DOpenCV_RUNTIME=vc17 `
             -DOpenCV_STATIC=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Prepare incremental source timestamps
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python scripts/prepare_incremental_mtimes.py --root . --build-dir build-arm32-v4
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build ElegooSlicer ARM32
