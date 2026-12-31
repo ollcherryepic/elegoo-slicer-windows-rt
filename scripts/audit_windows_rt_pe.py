@@ -27,9 +27,9 @@ The baseline JSON has the shape:
     }
 
 DLL names are matched case-insensitively.  If an import is by ordinal, the
-ordinal is reported as ``#123`` and checked against the export ordinals of a
-packaged DLL (system DLL ordinal imports cannot be checked against the
-baseline).
+ordinal is reported as ``#123`` and checked against the export ordinal table
+of a packaged DLL, so it matches both named and ordinal-only exports (system
+DLL ordinal imports cannot be checked against the baseline).
 """
 
 from __future__ import annotations
@@ -347,6 +347,7 @@ def is_system_dll(name: str) -> bool:
         "msimg32.dll", "opengl32.dll", "glu32.dll", "d3d11.dll",
         "dxgi.dll", "dwrite.dll", "d2d1.dll", "windowscodecs.dll",
         "windows.storage.dll", "shcore.dll", "propsys.dll",
+        "gdiplus.dll", "oleacc.dll", "winspool.drv", "wsock32.dll",
     }
 
 
@@ -448,7 +449,22 @@ def main(argv: Optional[List[str]] = None) -> int:
                 target = packaged[dll]
                 if not target.is_arm32:
                     errors.append(f"{rel}: imports {dll}, which is not an ARM32 image")
-                missing = sorted(sym for sym in symbols if sym not in target.exports)
+                missing = []
+                for sym in symbols:
+                    if sym.startswith("#"):
+                        # Ordinal import: the loader resolves it via the
+                        # target's export ordinal table, which includes both
+                        # named and ordinal-only exports.
+                        try:
+                            ordinal = int(sym[1:])
+                        except ValueError:
+                            missing.append(sym)
+                            continue
+                        if ordinal not in target.export_ordinals:
+                            missing.append(sym)
+                    elif sym not in target.exports:
+                        missing.append(sym)
+                missing = sorted(missing)
                 if missing:
                     preview = ", ".join(missing[:12])
                     more = f" (+{len(missing) - 12} more)" if len(missing) > 12 else ""

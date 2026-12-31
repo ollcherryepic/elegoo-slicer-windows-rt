@@ -9,8 +9,9 @@ present (from a restored build cache):
 
 * unchanged tracked files get an old mtime, so cached objects newer than them
   are reused;
-* changed or newly added tracked files keep the current mtime, so MSBuild
-  recompiles them (and anything whose cached header dependencies changed).
+* changed or newly added tracked files get a timestamp newer than the cached
+  outputs, so MSBuild recompiles them (and anything whose cached header
+  dependencies changed).
 
 If no previous manifest exists (first build), source mtimes are left alone and
 the current manifest is recorded for the next run's cache restore.
@@ -29,16 +30,16 @@ from typing import Dict, Tuple
 
 MANIFEST_NAME = ".cached_tree_manifest"
 OLD_MTIME = 946684800.0  # 2000-01-01T00:00:00Z
-# Cached compile outputs are pinned this many seconds before "now" (the mtime
-# given to sources that changed in this run).  The pinned time must be OLDER
-# than the sources that changed today (so those recompile) but NEWER than every
-# header the cached objects depend on.  The Windows SDK 10.0.14393.0 is
-# installed fresh by the workflow right before the build, so its UCRT headers
-# (stdio.h, stdlib.h, ...) carry the current run's timestamp; pinning objects
-# to an older fixed date made every translation unit look stale.  This helper
-# runs after the SDK install and CMake configure, so "now - 5s" is newer than
-# both while still leaving changed sources strictly newer.
-OUTPUT_AGE_SECONDS = 5.0
+# Cached compile outputs are pinned a few minutes AFTER "now" so they are newer
+# than every input produced earlier in this run: the freshly installed Windows
+# SDK 10.0.14393.0 headers, extracted dependency headers, restored build inputs
+# and any files rewritten when the build itself re-runs CMake.  Changed or new
+# sources are pushed further into the future so they still recompile (together
+# with anything that depends on them), while unchanged inputs stay at
+# OLD_MTIME.  Previously objects were pinned slightly before "now", which left
+# them older than inputs touched later in the same job and forced full rebuilds.
+OUTPUT_FUTURE_SECONDS = 300.0
+CHANGED_SOURCE_FUTURE_SECONDS = 600.0
 CACHED_OUTPUT_SUFFIXES = (".obj", ".pch", ".tlog", ".lastbuildstate")
 # Generated project/header files are inputs, not outputs: age them below the
 # cached objects even if the just-finished CMake configure rewrote them.
@@ -106,7 +107,8 @@ def main(argv=None) -> int:
                 continue
             if previous.get(name) != blob:
                 changed.append(name)
-                os.utime(full, (now, now))
+                changed_time = now + CHANGED_SOURCE_FUTURE_SECONDS
+                os.utime(full, (changed_time, changed_time))
             else:
                 os.utime(full, (OLD_MTIME, OLD_MTIME))
         # Files deleted since the cached build are reported for visibility.
@@ -131,17 +133,17 @@ def age_cached_inputs(build_dir: Path, now: float) -> None:
     """Place restored intermediates between unchanged and changed sources.
 
     * unchanged tracked sources: OLD_MTIME (2000-01-01)
-    * generated build inputs (project files, generated headers): now - 10s,
+    * generated build inputs (project files, generated headers): now + 295s,
       i.e. slightly older than the cached objects so configure-time generated
       headers do not force recompiles, but newer than unchanged sources so
       custom commands that produce them are still considered up to date
-    * cached compile outputs (.obj/.pch/.tlog/.lastbuildstate): now - 5s
-    * changed/new tracked sources: now
+    * cached compile outputs (.obj/.pch/.tlog/.lastbuildstate): now + 300s
+    * changed/new tracked sources: now + 600s
     """
     global CACHED_OUTPUT_COUNT, AGED_INPUT_COUNT
     CACHED_OUTPUT_COUNT = 0
     AGED_INPUT_COUNT = 0
-    output_mtime = now - OUTPUT_AGE_SECONDS
+    output_mtime = now + OUTPUT_FUTURE_SECONDS
     input_mtime = output_mtime - 5.0
     for dirpath, _dirnames, filenames in os.walk(build_dir):
         for filename in filenames:

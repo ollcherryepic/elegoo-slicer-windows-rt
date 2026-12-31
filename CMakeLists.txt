@@ -1084,8 +1084,22 @@ if (WIN32)
             string(TOLOWER "${_runtime_name}" _runtime_name_lower)
             list(APPEND _rt_runtime_names "${_runtime_name_lower}")
         endforeach()
+        # Older CMake releases do not know about every satellite DLL of the
+        # v14 CRT (e.g. msvcp140_codecvt_ids.dll / msvcp140_atomic_wait.dll).
+        # Package every DLL staged in the ARM CRT redistributable directory.
+        file(GLOB _rt_extra_runtime_libs LIST_DIRECTORIES false
+            "${MSVC_REDIST_DIR}/arm/Microsoft.VC143.CRT/*.dll")
+        foreach(_runtime_lib IN LISTS _rt_extra_runtime_libs)
+            get_filename_component(_runtime_name "${_runtime_lib}" NAME)
+            string(TOLOWER "${_runtime_name}" _runtime_name_lower)
+            if (NOT "${_runtime_name_lower}" IN_LIST _rt_runtime_names)
+                list(APPEND CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS "${_runtime_lib}")
+                list(APPEND _rt_runtime_names "${_runtime_name_lower}")
+            endif()
+        endforeach()
         foreach(_required_runtime IN ITEMS
                 msvcp140.dll
+                msvcp140_codecvt_ids.dll
                 vcruntime140.dll
                 ucrtbase.dll
                 api-ms-win-crt-runtime-l1-1-0.dll
