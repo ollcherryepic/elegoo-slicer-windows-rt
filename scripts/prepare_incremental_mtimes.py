@@ -29,9 +29,24 @@ from typing import Dict, Tuple
 
 MANIFEST_NAME = ".cached_tree_manifest"
 OLD_MTIME = 946684800.0  # 2000-01-01T00:00:00Z
-CACHED_OUTPUT_MTIME = 1735689600.0  # 2025-01-01T00:00:00Z
+# Cached compile outputs are pinned this many seconds before "now" (the mtime
+# given to sources that changed in this run).  The pinned time must be NEWER
+# than restored build-system files (vcxproj/sln/generated headers, which carry
+# the previous run's date) so MSBuild treats them as up to date, yet OLDER than
+# the sources that changed today so those still recompile.  A fixed date such
+# as 2025-01-01 is wrong here: the cache was produced in 2026, leaving every
+# project file "newer" than every object file and forcing a full rebuild.
+OUTPUT_AGE_SECONDS = 3600.0
 CACHED_OUTPUT_SUFFIXES = (".obj", ".pch", ".tlog", ".lastbuildstate")
+# Generated project/header files are inputs, not outputs: age them below the
+# cached objects even if the just-finished CMake configure rewrote them.
+BUILD_INPUT_SUFFIXES = (
+    ".vcxproj", ".vcxproj.filters", ".sln", ".props", ".targets",
+    ".filters", ".rule", ".h", ".hpp", ".hxx", ".inl",
+    ".c", ".cc", ".cpp", ".cxx", ".rc", ".def", ".manifest",
+)
 CACHED_OUTPUT_COUNT = 0
+AGED_INPUT_COUNT = 0
 
 
 def read_manifest(path: Path) -> Tuple[str, Dict[str, str]]:
@@ -104,33 +119,45 @@ def main(argv=None) -> int:
             print(f"  ... and {len(changed) - 40} more")
         for name in removed[:20]:
             print(f"  removed: {name}")
-        age_cached_inputs(build_dir)
+        age_cached_inputs(build_dir, now)
 
     manifest_path.write_text(current_raw, encoding="utf-8")
     return 0
 
 
-def age_cached_inputs(build_dir: Path) -> None:
-    """Normalize restored intermediate mtimes below changed sources.
+def age_cached_inputs(build_dir: Path, now: float) -> None:
+    """Place restored intermediates between unchanged and changed sources.
 
-    GitHub cache restores can preserve or rewrite timestamps depending on how
-    the archive was produced.  Pinning cached compile outputs to a fixed date
-    between the OLD_MTIME of unchanged sources and the current mtime of changed
-    sources keeps MSBuild's timestamp checks deterministic.
+    * unchanged tracked sources: OLD_MTIME (2000-01-01)
+    * cached compile outputs (.obj/.pch/.tlog/.lastbuildstate) and generated
+      build inputs (project files, generated headers): now - OUTPUT_AGE_SECONDS
+    * changed/new tracked sources: now
     """
-    global CACHED_OUTPUT_COUNT
+    global CACHED_OUTPUT_COUNT, AGED_INPUT_COUNT
     CACHED_OUTPUT_COUNT = 0
+    AGED_INPUT_COUNT = 0
+    output_mtime = now - OUTPUT_AGE_SECONDS
     for dirpath, _dirnames, filenames in os.walk(build_dir):
         for filename in filenames:
-            if not filename.lower().endswith(CACHED_OUTPUT_SUFFIXES):
-                continue
-            path = Path(dirpath) / filename
-            try:
-                os.utime(path, (CACHED_OUTPUT_MTIME, CACHED_OUTPUT_MTIME))
-                CACHED_OUTPUT_COUNT += 1
-            except OSError as exc:
-                print(f"warning: failed to timestamp {path}: {exc}", file=sys.stderr)
-    print(f"Normalized timestamps of {CACHED_OUTPUT_COUNT} cached build outputs.")
+            lower = filename.lower()
+            if lower.endswith(CACHED_OUTPUT_SUFFIXES):
+                path = Path(dirpath) / filename
+                try:
+                    os.utime(path, (output_mtime, output_mtime))
+                    CACHED_OUTPUT_COUNT += 1
+                except OSError as exc:
+                    print(f"warning: failed to timestamp {path}: {exc}", file=sys.stderr)
+            elif lower.endswith(BUILD_INPUT_SUFFIXES):
+                path = Path(dirpath) / filename
+                try:
+                    os.utime(path, (OLD_MTIME, OLD_MTIME))
+                    AGED_INPUT_COUNT += 1
+                except OSError as exc:
+                    print(f"warning: failed to timestamp {path}: {exc}", file=sys.stderr)
+    print(
+        f"Normalized timestamps of {CACHED_OUTPUT_COUNT} cached build outputs "
+        f"and {AGED_INPUT_COUNT} generated build inputs."
+    )
 
 
 def read_manifest_text(raw: str) -> Tuple[str, Dict[str, str]]:

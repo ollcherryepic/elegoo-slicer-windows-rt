@@ -29,10 +29,12 @@
 // GMP/MPFR in the ARM32 dependency prefix were built against the legacy MSVC
 // CRT and read stdin/stdout/stderr through the imported data symbol
 // __imp___iob_func. The Universal CRT removed that export and only offers
-// __acrt_iob_func(unsigned). Provide the legacy import pointer so the prebuilt
-// libraries link unchanged; the returned table mirrors the old __iob layout
-// (0 = stdin, 1 = stdout, 2 = stderr).
-extern "C" FILE* __cdecl __acrt_iob_func(unsigned index);
+// __acrt_iob_func(unsigned), which <cstdio> already declares. Provide the
+// legacy import pointer so the prebuilt libraries link unchanged; the returned
+// table mirrors the old __iob layout (0 = stdin, 1 = stdout, 2 = stderr).
+//
+// The pointer must not be const-qualified: a namespace-scope const object has
+// internal linkage in C++, so the linker would never see the symbol.
 extern "C" {
 static FILE* winrt_iob[3] = { nullptr, nullptr, nullptr };
 static FILE** __cdecl winrt_iob_func(void)
@@ -44,7 +46,8 @@ static FILE** __cdecl winrt_iob_func(void)
     }
     return winrt_iob;
 }
-FILE** (__cdecl* const __imp___iob_func)(void) = &winrt_iob_func;
+extern FILE** (__cdecl* __imp___iob_func)(void);
+FILE** (__cdecl* __imp___iob_func)(void) = &winrt_iob_func;
 }
 #endif
 
