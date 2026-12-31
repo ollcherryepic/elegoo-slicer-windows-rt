@@ -26,8 +26,26 @@
 #include <csignal>
 
 #if defined(_MSC_VER) && defined(ELEGOO_WINDOWS_RT)
-// GMP/MPFR in the ARM32 dependency prefix import the legacy __iob_func symbol.
-#pragma comment(lib, "legacy_stdio_definitions.lib")
+// GMP/MPFR in the ARM32 dependency prefix were built against the legacy MSVC
+// CRT and read stdin/stdout/stderr through the imported data symbol
+// __imp___iob_func. The Universal CRT removed that export and only offers
+// __acrt_iob_func(unsigned). Provide the legacy import pointer so the prebuilt
+// libraries link unchanged; the returned table mirrors the old __iob layout
+// (0 = stdin, 1 = stdout, 2 = stderr).
+extern "C" FILE* __cdecl __acrt_iob_func(unsigned index);
+extern "C" {
+static FILE* winrt_iob[3] = { nullptr, nullptr, nullptr };
+static FILE** __cdecl winrt_iob_func(void)
+{
+    if (winrt_iob[0] == nullptr) {
+        winrt_iob[0] = __acrt_iob_func(0);
+        winrt_iob[1] = __acrt_iob_func(1);
+        winrt_iob[2] = __acrt_iob_func(2);
+    }
+    return winrt_iob;
+}
+FILE** (__cdecl* const __imp___iob_func)(void) = &winrt_iob_func;
+}
 #endif
 
 #if defined(__linux__) || defined(__LINUX__)
