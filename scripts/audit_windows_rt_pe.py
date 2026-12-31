@@ -9,7 +9,9 @@ Windows RT package before sideloading it onto a Surface RT:
   that DLL (including API-set forwarder DLLs bundled app-locally);
 * optional: every symbol imported from a Windows system DLL is listed in a
   JSON baseline of Windows RT 8.1 exports;
-* optional: required runtime files are present.
+* optional: required runtime files are present;
+* warn about imports of Windows 10-only API sets, which Windows RT 8.1
+  (Windows 8.1) cannot resolve.
 
 Example:
 
@@ -327,6 +329,27 @@ class PEFile:
 
 SYSTEM_DLL_SUFFIXES = (".dll", ".exe", ".sys", ".drv")
 
+# API sets that were introduced in Windows 10 (10.0) and therefore cannot be
+# resolved by the Windows 8.1 / Windows RT 8.1 loader. This is a tripwire, not
+# an exhaustive list: it covers the Windows 10 successors of the API sets used
+# by the v14 CRT (notably api-ms-win-core-heap-l2-1-0.dll, imported by the
+# 14.26+ ARM redists).
+POST_WIN81_API_SETS = {
+    "api-ms-win-core-com-l2-1-1.dll",
+    "api-ms-win-core-debug-l1-1-2.dll",
+    "api-ms-win-core-errorhandling-l1-1-3.dll",
+    "api-ms-win-core-file-l1-2-2.dll",
+    "api-ms-win-core-file-l2-1-2.dll",
+    "api-ms-win-core-heap-l2-1-0.dll",
+    "api-ms-win-core-libraryloader-l1-2-1.dll",
+    "api-ms-win-core-localization-l1-2-2.dll",
+    "api-ms-win-core-processthreads-l1-1-3.dll",
+    "api-ms-win-core-synch-l1-2-1.dll",
+    "api-ms-win-core-sysinfo-l1-2-3.dll",
+    "api-ms-win-core-util-l1-1-1.dll",
+    "api-ms-win-core-winrt-string-l1-1-1.dll",
+}
+
 
 def is_system_dll(name: str) -> bool:
     lower = name.lower()
@@ -445,6 +468,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     for info in infos:
         rel = info.path.relative_to(package_root).as_posix() if info.path != package_root else info.path.name
         for dll, symbols in sorted(info.imports.items()):
+            if dll in POST_WIN81_API_SETS:
+                warnings.append(
+                    f"{rel}: imports Windows 10-only API set {dll}: "
+                    + ", ".join(sorted(symbols))
+                )
             if dll in packaged:
                 target = packaged[dll]
                 if not target.is_arm32:

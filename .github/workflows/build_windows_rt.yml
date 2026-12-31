@@ -108,15 +108,17 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           # VS 2022 still builds ARM32 code, but no longer ships an ARM32 CRT
-          # redistributable. The last Microsoft ARM32 CRT redistributable is
-          # the VS 2019 16.11 (14.29.30133) OneCore.Desktop package. It is
-          # ABI-compatible with the v14 CRT and, unlike the VS 2017 14.16
-          # package, includes msvcp140_codecvt_ids.dll which VS 2022 built
-          # binaries import their std::codecvt locale ids from. Stage it in
-          # the layout CMake's InstallRequiredSystemLibraries expects.
-          $vsixUrl = 'https://download.visualstudio.microsoft.com/download/pr/8497e528-d106-4143-95eb-3deb1b2f4851/88debd97d0ba90fb0b66fd42c5d66868c79e3154cca9d061579c51b62087406d/Microsoft.VC.14.29.16.11.CRT.Redist.arm.OneCore.Desktop.base.vsix'
-          $vsixSha = '88debd97d0ba90fb0b66fd42c5d66868c79e3154cca9d061579c51b62087406d'
-          $vsix = Join-Path $env:RUNNER_TEMP 'Microsoft.VisualC.14.16.CRT.Redist.ARM.vsix'
+          # redistributable. Use the VS 2019 16.5 (14.25.28508) OneCore.Desktop
+          # package: unlike the VS 2017 14.16 package it includes
+          # msvcp140_codecvt_ids.dll (which VS 2022 built binaries import their
+          # std::codecvt locale ids from), while all of its imports are still
+          # Windows 8.1 API sets. Newer 14.26+ redists import
+          # api-ms-win-core-heap-l2-1-0.dll, which only exists on Windows 10
+          # and would fail to load on Windows RT 8.1. Stage it in the layout
+          # CMake's InstallRequiredSystemLibraries expects.
+          $vsixUrl = 'https://download.visualstudio.microsoft.com/download/pr/6e20a7ae-89cd-411d-a9bd-f36534299a68/00378361a76b0145ecb5e5d73cb2523ccbf04d184495008a04711fac44f5d975/Microsoft.VisualC.14.25.CRT.Redist.arm.OneCore.Desktop.vsix'
+          $vsixSha = '00378361a76b0145ecb5e5d73cb2523ccbf04d184495008a04711fac44f5d975'
+          $vsix = Join-Path $env:RUNNER_TEMP 'Microsoft.VisualC.14.25.CRT.Redist.arm.OneCore.Desktop.vsix'
           $vsixExtract = Join-Path $env:RUNNER_TEMP 'vc141-arm32-redist-vsix'
           $redistRoot = Join-Path $env:GITHUB_WORKSPACE 'deps\vc141-arm32-redist'
           curl.exe -L --fail --silent --show-error --retry 3 -o $vsix $vsixUrl
@@ -128,7 +130,7 @@ jobs:
           if (Test-Path $vsixExtract) { Remove-Item -Recurse -Force $vsixExtract }
           if (Test-Path $redistRoot) { Remove-Item -Recurse -Force $redistRoot }
           Expand-Archive -Path $vsix -DestinationPath $vsixExtract -Force
-          $sourceCrt = Join-Path $vsixExtract 'Contents\VC\Redist\MSVC\14.29.30133\onecore\arm\Microsoft.VC142.CRT'
+          $sourceCrt = Join-Path $vsixExtract 'Contents\VC\Redist\MSVC\14.25.28508\onecore\arm\Microsoft.VC142.CRT'
           $destCrt = Join-Path $redistRoot 'arm\Microsoft.VC143.CRT'
           if (-not (Test-Path (Join-Path $sourceCrt 'msvcp140.dll'))) {
             throw "ARM32 VC runtime package did not contain the expected CRT files at $sourceCrt"

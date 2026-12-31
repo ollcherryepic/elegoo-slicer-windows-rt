@@ -1108,9 +1108,9 @@ if (WIN32)
                 message(FATAL_ERROR
                     "Windows RT packaging requires ${_required_runtime}, but CMake's "
                     "InstallRequiredSystemLibraries did not find it. Check that the "
-                    "VS 2022 ARM redistributables and the Windows SDK 10.0.14393.0 "
-                    "UCRT redistributables are installed, or set MSVC_REDIST_DIR / "
-                    "WINDOWS_KITS_DIR explicitly.")
+                    "staged ARM CRT redistributables (MSVC_REDIST_DIR) and the Windows "
+                    "SDK 10.0.14393.0 UCRT redistributables are installed, or set "
+                    "MSVC_REDIST_DIR / WINDOWS_KITS_DIR explicitly.")
             endif()
         endforeach()
     endif()
