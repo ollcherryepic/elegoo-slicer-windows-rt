@@ -248,6 +248,12 @@ if (WIN32)
     add_dependencies(ElegooSlicer_app_gui ElegooSlicer)
     set_target_properties(ElegooSlicer_app_gui PROPERTIES OUTPUT_NAME "elegoo-slicer")
     target_link_libraries(ElegooSlicer_app_gui PRIVATE boost_headeronly)
+    if (MSVC)
+        # The launcher calls GDI pixel-format functions and shell32's
+        # CommandLineToArgvW directly. The ARM linker does not pull in the
+        # desktop default-library set, so name these libraries explicitly.
+        target_link_libraries(ElegooSlicer_app_gui PRIVATE gdi32.lib shell32.lib user32.lib)
+    endif ()
 endif ()
 
 # Link the resources dir to where Slic3r GUI expects it

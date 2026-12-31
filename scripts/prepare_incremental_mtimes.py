@@ -30,13 +30,15 @@ from typing import Dict, Tuple
 MANIFEST_NAME = ".cached_tree_manifest"
 OLD_MTIME = 946684800.0  # 2000-01-01T00:00:00Z
 # Cached compile outputs are pinned this many seconds before "now" (the mtime
-# given to sources that changed in this run).  The pinned time must be NEWER
-# than restored build-system files (vcxproj/sln/generated headers, which carry
-# the previous run's date) so MSBuild treats them as up to date, yet OLDER than
-# the sources that changed today so those still recompile.  A fixed date such
-# as 2025-01-01 is wrong here: the cache was produced in 2026, leaving every
-# project file "newer" than every object file and forcing a full rebuild.
-OUTPUT_AGE_SECONDS = 3600.0
+# given to sources that changed in this run).  The pinned time must be OLDER
+# than the sources that changed today (so those recompile) but NEWER than every
+# header the cached objects depend on.  The Windows SDK 10.0.14393.0 is
+# installed fresh by the workflow right before the build, so its UCRT headers
+# (stdio.h, stdlib.h, ...) carry the current run's timestamp; pinning objects
+# to an older fixed date made every translation unit look stale.  This helper
+# runs after the SDK install and CMake configure, so "now - 5s" is newer than
+# both while still leaving changed sources strictly newer.
+OUTPUT_AGE_SECONDS = 5.0
 CACHED_OUTPUT_SUFFIXES = (".obj", ".pch", ".tlog", ".lastbuildstate")
 # Generated project/header files are inputs, not outputs: age them below the
 # cached objects even if the just-finished CMake configure rewrote them.
@@ -129,14 +131,18 @@ def age_cached_inputs(build_dir: Path, now: float) -> None:
     """Place restored intermediates between unchanged and changed sources.
 
     * unchanged tracked sources: OLD_MTIME (2000-01-01)
-    * cached compile outputs (.obj/.pch/.tlog/.lastbuildstate) and generated
-      build inputs (project files, generated headers): now - OUTPUT_AGE_SECONDS
+    * generated build inputs (project files, generated headers): now - 10s,
+      i.e. slightly older than the cached objects so configure-time generated
+      headers do not force recompiles, but newer than unchanged sources so
+      custom commands that produce them are still considered up to date
+    * cached compile outputs (.obj/.pch/.tlog/.lastbuildstate): now - 5s
     * changed/new tracked sources: now
     """
     global CACHED_OUTPUT_COUNT, AGED_INPUT_COUNT
     CACHED_OUTPUT_COUNT = 0
     AGED_INPUT_COUNT = 0
     output_mtime = now - OUTPUT_AGE_SECONDS
+    input_mtime = output_mtime - 5.0
     for dirpath, _dirnames, filenames in os.walk(build_dir):
         for filename in filenames:
             lower = filename.lower()
@@ -150,7 +156,7 @@ def age_cached_inputs(build_dir: Path, now: float) -> None:
             elif lower.endswith(BUILD_INPUT_SUFFIXES):
                 path = Path(dirpath) / filename
                 try:
-                    os.utime(path, (OLD_MTIME, OLD_MTIME))
+                    os.utime(path, (input_mtime, input_mtime))
                     AGED_INPUT_COUNT += 1
                 except OSError as exc:
                     print(f"warning: failed to timestamp {path}: {exc}", file=sys.stderr)
