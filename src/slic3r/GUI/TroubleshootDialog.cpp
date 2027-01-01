@@ -10,6 +10,7 @@
 #include "wx/clipbrd.h"
 
 #include "libslic3r/libslic3r.h"
+#include "git_commit_hash.h"
 #include "libslic3r/Utils.hpp"
 #include "libslic3r/AppConfig.hpp"
 #include "libslic3r/PresetBundle.hpp"

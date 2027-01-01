@@ -12,6 +12,9 @@ if(NOT DEFINED ELEGOO_ENABLE_DEBUG_OUTPUT)
 endif()
 
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/libslic3r_version.h.in ${CMAKE_CURRENT_BINARY_DIR}/libslic3r_version.h @ONLY)
+# Only the files that print the build hash include this header, so a new commit
+# recompiles those files instead of invalidating every translation unit.
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/git_commit_hash.h.in ${CMAKE_CURRENT_BINARY_DIR}/git_commit_hash.h @ONLY)
 
 if (MINGW)
     add_compile_options(-Wa,-mbig-obj)

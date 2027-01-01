@@ -131,7 +131,6 @@ if(DEFINED ENV{git_commit_hash} AND NOT "$ENV{git_commit_hash}" STREQUAL "")
         # No .git directory (e.g., Flatpak sandbox) — truncate directly
         string(SUBSTRING "$ENV{git_commit_hash}" 0 7 GIT_COMMIT_HASH)
     endif()
-    add_definitions("-DGIT_COMMIT_HASH=\"${GIT_COMMIT_HASH}\"")
 elseif(GIT_FOUND AND EXISTS "${CMAKE_SOURCE_DIR}/.git")
     # Check current Git commit hash
     execute_process(
@@ -140,8 +139,15 @@ elseif(GIT_FOUND AND EXISTS "${CMAKE_SOURCE_DIR}/.git")
         OUTPUT_VARIABLE GIT_COMMIT_HASH
         OUTPUT_STRIP_TRAILING_WHITESPACE
     )
-    add_definitions("-DGIT_COMMIT_HASH=\"${GIT_COMMIT_HASH}\"")
 endif()
+if(NOT GIT_COMMIT_HASH)
+    set(GIT_COMMIT_HASH "0000000")
+endif()
+# GIT_COMMIT_HASH is deliberately not a global compile definition: changing it
+# would alter the compiler command line of every source file on every commit,
+# forcing MSBuild to rebuild the whole tree. It is written to a generated header
+# (src/libslic3r/git_commit_hash.h) that only the few files reporting the build
+# hash include.
 
 if(DEFINED ENV{SLIC3R_STATIC})
     set(SLIC3R_STATIC_INITIAL $ENV{SLIC3R_STATIC})
@@ -1068,9 +1074,17 @@ if (WIN32)
 
         # InstallRequiredSystemLibraries proposes paths even if a file is not
         # present in the installed redistributable. Keep only existing files.
+        # The SDK UCRT redistributable directory also ships downlevel
+        # api-ms-win-core-* API-set stubs for Windows 7. Windows RT 8.1
+        # resolves those API sets natively through the OS schema, so do not
+        # ship the stubs (they are not real forwarders of the imported CRTs).
         set(_rt_runtime_libs)
         foreach(_runtime_lib IN LISTS CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
-            if (EXISTS "${_runtime_lib}")
+            get_filename_component(_runtime_name "${_runtime_lib}" NAME)
+            string(TOLOWER "${_runtime_name}" _runtime_name_lower)
+            if(_runtime_name_lower MATCHES "^api-ms-win-core-")
+                message(STATUS "Skipping downlevel API-set stub: ${_runtime_name}")
+            elseif (EXISTS "${_runtime_lib}")
                 list(APPEND _rt_runtime_libs "${_runtime_lib}")
             else()
                 message(STATUS "Skipping missing Windows RT runtime library: ${_runtime_lib}")
