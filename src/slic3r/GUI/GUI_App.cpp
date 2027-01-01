@@ -4326,6 +4326,12 @@ void GUI_App::troubleshoot()
 }
 
 void GUI_App::ShowUserGuide() {
+#ifdef ELEGOO_WINDOWS_RT
+    // GuideFrame renders through WebView, which is not available on Windows RT.
+    // Show the explanatory message from run_wizard() instead of a blank modal.
+    run_wizard(ConfigWizard::RR_USER, ConfigWizard::SP_WELCOME);
+    return;
+#else
     // BBS:Show NewUser Guide
     try {
         bool res = false;
@@ -4341,6 +4347,7 @@ if (res) {
     } catch (std::exception &) {
         // wxMessageBox(e.what(), "", MB_OK);
     }
+#endif
 }
 
 void GUI_App::ShowDownNetPluginDlg() {
@@ -4402,6 +4409,10 @@ void GUI_App::ShowUserLogin(bool show, const std::string& provider)
 
 
 void GUI_App::ShowOnlyFilament() {
+#ifdef ELEGOO_WINDOWS_RT
+    run_wizard(ConfigWizard::RR_USER, ConfigWizard::SP_FILAMENTS);
+    return;
+#else
     // BBS:Show NewUser Guide
     try {
         bool       res = false;
@@ -4416,6 +4427,7 @@ void GUI_App::ShowOnlyFilament() {
     } catch (std::exception &) {
         // wxMessageBox(e.what(), "", MB_OK);
     }
+#endif
 }
 
 
@@ -9157,6 +9169,38 @@ bool GUI_App::may_switch_to_SLA_preset(const wxString& caption)
 bool GUI_App::run_wizard(ConfigWizard::RunReason reason, ConfigWizard::StartPage start_page)
 {
     wxCHECK_MSG(mainframe != nullptr, false, "Internal error: Main frame not created / null");
+
+#ifdef ELEGOO_WINDOWS_RT
+    // The Windows RT build has no wxWebView backend (wxUSE_WEBVIEW_EDGE and
+    // wxUSE_WEBVIEW_IE are off, so CreateWebView falls back to FakeWebView).
+    // The HTML-based GuideFrame wizard would show a permanently blank modal
+    // dialog that can never complete, blocking the whole application on the
+    // first start. Apply the same default selection the wizard's cancel path
+    // uses and skip the dialog; for explicit user requests (menu/buttons)
+    // just explain that the WebView-based wizard is unavailable.
+    if (reason != ConfigWizard::RR_DATA_EMPTY) {
+        BOOST_LOG_TRIVIAL(info) << "run_wizard: WebView setup wizard unavailable on Windows RT";
+        wxMessageBox(_L("The Setup Wizard requires the Microsoft Edge WebView2 runtime, which is not available on Windows RT.\n"
+                        "Use the printer and filament selectors in the main window to choose presets."),
+                     _L("Setup Wizard"), wxOK | wxICON_INFORMATION, mainframe);
+        return false;
+    }
+
+    BOOST_LOG_TRIVIAL(info) << "run_wizard: Windows RT - skipping WebView setup wizard and applying default configuration";
+    app_config->set_variant(PresetBundle::ORCA_DEFAULT_BUNDLE,
+        PresetBundle::ORCA_DEFAULT_PRINTER_MODEL, PresetBundle::ORCA_DEFAULT_PRINTER_VARIANT, "true");
+    app_config->clear_section(AppConfig::SECTION_FILAMENTS);
+    preset_bundle->load_selections(*app_config, {PresetBundle::ORCA_DEFAULT_PRINTER_MODEL,
+        PresetBundle::ORCA_DEFAULT_PRINTER_VARIANT, PresetBundle::ORCA_DEFAULT_FILAMENT, std::string()});
+    app_config->set_legacy_datadir(false);
+    app_config->set(std::string("firstguide"), "finish", "1");
+    app_config->save();
+    update_mode();
+    load_current_presets();
+    update_publish_status();
+    mainframe->refresh_plugin_tips();
+    return true;
+#endif
 
 #ifdef __APPLE__
      if (is_adding_script_handler()) {
