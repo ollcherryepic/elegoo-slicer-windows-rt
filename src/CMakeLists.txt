@@ -135,6 +135,13 @@ configure_file(${CMAKE_CURRENT_SOURCE_DIR}/dev-utils/platform/msw/ElegooSlicer.m
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/dev-utils/platform/osx/Info.plist.in ${CMAKE_CURRENT_BINARY_DIR}/Info.plist @ONLY)
 if (WIN32)
     add_library(ElegooSlicer SHARED ElegooSlicer.cpp ElegooSlicer.hpp dev-utils/CrashReporter.cpp dev-utils/CrashReporter.h)
+    if (ELEGOO_WINDOWS_RT)
+        # The 14.25 ARM32 CRT used on Windows RT 8.1 cannot operate on the
+        # zero-initialised std::mutex/std::condition_variable storage emitted
+        # by VS 2022 17.10+ STL headers. Provide compatible thread primitive
+        # entry points inside ElegooSlicer.dll itself.
+        target_sources(ElegooSlicer PRIVATE dev-utils/WinRTThreadCompat.cpp)
+    endif ()
 else ()
     add_executable(ElegooSlicer ElegooSlicer.cpp ElegooSlicer.hpp dev-utils/CrashReporter.cpp dev-utils/CrashReporter.h)
 endif ()
