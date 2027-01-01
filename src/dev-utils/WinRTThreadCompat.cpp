@@ -302,15 +302,10 @@ int __cdecl _Cnd_timedwait(ShimCnd* cnd, ShimMtx* mtx, const ShimTimespec64* tar
     return res;
 }
 
-int __stdcall _Cnd_timedwait_for_unchecked(ShimCnd* cnd, ShimMtx* mtx, unsigned int target_ms) {
-    int res = kThrdSuccess;
-    _Mtx_clear_owner(mtx);
-    if (!SleepConditionVariableSRW(cnd_cv(cnd), mtx_srw(mtx), target_ms, 0)) {
-        res = kThrdTimedout;
-    }
-    _Mtx_reset_owner(mtx);
-    return res;
-}
+// Note: _Cnd_timedwait_for_unchecked (used by condition_variable::wait_for /
+// wait_until) is intentionally not defined here. The toolset's msvcprt.lib
+// already supplies sharedmutex.obj, which implements it directly on the modern
+// inline layout and also provides _Smtx_*; defining it here would collide.
 
 int __cdecl _Cnd_signal(ShimCnd* cnd) {
     WakeConditionVariable(cnd_cv(cnd));
@@ -398,7 +393,6 @@ void (__cdecl* __imp__Mtx_init_in_situ)(ShimMtx*, int) = &_Mtx_init_in_situ;
 void (__cdecl* __imp__Mtx_destroy_in_situ)(ShimMtx*) = &_Mtx_destroy_in_situ;
 int (__cdecl* __imp__Cnd_wait)(ShimCnd*, ShimMtx*) = &_Cnd_wait;
 int (__cdecl* __imp__Cnd_timedwait)(ShimCnd*, ShimMtx*, const ShimTimespec64*) = &_Cnd_timedwait;
-int (__stdcall* __imp__Cnd_timedwait_for_unchecked)(ShimCnd*, ShimMtx*, unsigned int) = &_Cnd_timedwait_for_unchecked;
 int (__cdecl* __imp__Cnd_signal)(ShimCnd*) = &_Cnd_signal;
 int (__cdecl* __imp__Cnd_broadcast)(ShimCnd*) = &_Cnd_broadcast;
 void (__cdecl* __imp__Cnd_register_at_thread_exit)(ShimCnd*, ShimMtx*, int*) = &_Cnd_register_at_thread_exit;
